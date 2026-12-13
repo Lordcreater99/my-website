@@ -360,4 +360,361 @@ function closeLoginModal() {
 
 async function handleOwnerLogin(e) {
   e.preventDefault();
-  const
+  const email = document.getElementById("owner-email").value.trim();
+  const password = document.getElementById("owner-password").value;
+  const errEl = document.getElementById("login-error");
+  const btn = document.getElementById("login-submit-btn");
+
+  btn.disabled = true;
+  btn.textContent = "Signing in...";
+  errEl.classList.add("hidden");
+
+  const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+
+  btn.disabled = false;
+  btn.textContent = "Sign In to Dashboard";
+
+  if (error) {
+    errEl.textContent = error.message;
+    errEl.classList.remove("hidden");
+    return;
+  }
+
+  closeLoginModal();
+  openAdminModal();
+  showToast("Welcome back, Store Owner!");
+}
+
+async function handleOwnerLogout() {
+  await supabaseClient.auth.signOut();
+  closeAdminModal();
+  showToast("Logged out successfully");
+}
+
+function openAdminModal() {
+  document.getElementById("admin-modal").classList.remove("hidden");
+  loadOrders();
+}
+
+function closeAdminModal() {
+  document.getElementById("admin-modal").classList.add("hidden");
+}
+
+function switchAdminTab(tabId, btnEl) {
+  document.querySelectorAll(".admin-tab-content").forEach((el) => el.classList.remove("active"));
+  document.querySelectorAll(".tab-btn").forEach((el) => el.classList.remove("active"));
+  document.getElementById(tabId).classList.add("active");
+  btnEl.classList.add("active");
+}
+
+// =========================================================================
+// 8. GALLERY IMAGE UPLOAD TO SUPABASE STORAGE (site-assets)
+// =========================================================================
+async function uploadGalleryImage(file, folder = "general") {
+  if (!file) return null;
+
+  const fileExt = file.name.split(".").pop();
+  const fileName = `${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
+
+  const { error: uploadError } = await supabaseClient.storage
+    .from("site-assets")
+    .upload(fileName, file, { cacheControl: "3600", upsert: false });
+
+  if (uploadError) {
+    throw new Error("Image upload failed: " + uploadError.message);
+  }
+
+  const { data } = supabaseClient.storage.from("site-assets").getPublicUrl(fileName);
+  return data.publicUrl;
+}
+
+// =========================================================================
+// 9. ADMIN: SAVE THEME, BACKGROUNDS, LOGO & WEBSITE TEXT
+// =========================================================================
+function populateAdminSettingsForm(s) {
+  document.getElementById("set-bg-type").value = s.bg_type || "solid";
+  document.getElementById("set-bg-color").value = s.bg_color || "#faf8f5";
+  document.getElementById("set-bg-gradient-end").value = s.bg_gradient_end || "#efe9e0";
+  document.getElementById("set-primary-color").value = s.primary_color || "#8b5a2b";
+  document.getElementById("set-card-color").value = s.card_color || "#ffffff";
+  document.getElementById("set-text-color").value = s.text_color || "#2c241e";
+  document.getElementById("set-font-family").value = s.font_family || "'Playfair Display', serif";
+  document.getElementById("set-body-font").value = s.body_font || "'Plus Jakarta Sans', sans-serif";
+
+  document.getElementById("set-site-bg-url").value = s.site_bg_image || "";
+  document.getElementById("site-bg-status").textContent = s.site_bg_image ? "Custom photo active" : "No image set";
+
+  document.getElementById("set-hero-bg-url").value = s.hero_bg_image || "";
+  document.getElementById("hero-bg-status").textContent = s.hero_bg_image ? "Custom banner active" : "No image set";
+
+  const op = s.bg_overlay_opacity ?? 0.45;
+  document.getElementById("set-overlay-opacity").value = op;
+  document.getElementById("overlay-val-display").textContent = Math.round(op * 100) + "%";
+
+  document.getElementById("set-store-name").value = s.store_name || "";
+  document.getElementById("set-logo-url").value = s.logo_url || "";
+  document.getElementById("logo-status").textContent = s.logo_url ? "Custom logo active" : "No logo uploaded";
+
+  document.getElementById("set-announcement").value = s.announcement_text || "";
+  document.getElementById("set-hero-headline").value = s.hero_headline || "";
+  document.getElementById("set-hero-subheadline").value = s.hero_subheadline || "";
+  document.getElementById("set-about-title").value = s.about_title || "";
+  document.getElementById("set-about-text").value = s.about_text || "";
+  document.getElementById("set-phone").value = s.contact_phone || "";
+  document.getElementById("set-whatsapp").value = s.contact_whatsapp || "";
+  document.getElementById("set-email").value = s.contact_email || "";
+  document.getElementById("set-footer-text").value = s.footer_text || "";
+
+  toggleGradientPicker();
+}
+
+function toggleGradientPicker() {
+  const isGrad = document.getElementById("set-bg-type").value === "gradient";
+  document.getElementById("gradient-end-group").style.display = isGrad ? "block" : "none";
+}
+
+function clearBgImage(target) {
+  if (target === "site") {
+    document.getElementById("set-site-bg-url").value = "";
+    document.getElementById("set-site-bg-file").value = "";
+    document.getElementById("site-bg-status").textContent = "Removed (Click Save to apply)";
+  } else if (target === "hero") {
+    document.getElementById("set-hero-bg-url").value = "";
+    document.getElementById("set-hero-bg-file").value = "";
+    document.getElementById("hero-bg-status").textContent = "Removed (Click Save to apply)";
+  } else if (target === "logo") {
+    document.getElementById("set-logo-url").value = "";
+    document.getElementById("set-logo-file").value = "";
+    document.getElementById("logo-status").textContent = "Removed (Click Save to apply)";
+  }
+}
+
+async function saveSiteSettings(e) {
+  e.preventDefault();
+  const btns = document.querySelectorAll(".save-settings-btn");
+  btns.forEach((b) => { b.disabled = true; b.textContent = "Uploading & Saving..."; });
+
+  try {
+    let siteBgUrl = document.getElementById("set-site-bg-url").value;
+    let heroBgUrl = document.getElementById("set-hero-bg-url").value;
+    let logoUrl = document.getElementById("set-logo-url").value;
+
+    const siteBgFile = document.getElementById("set-site-bg-file").files[0];
+    const heroBgFile = document.getElementById("set-hero-bg-file").files[0];
+    const logoFile = document.getElementById("set-logo-file").files[0];
+
+    if (siteBgFile) siteBgUrl = await uploadGalleryImage(siteBgFile, "backgrounds");
+    if (heroBgFile) heroBgUrl = await uploadGalleryImage(heroBgFile, "backgrounds");
+    if (logoFile) logoUrl = await uploadGalleryImage(logoFile, "logos");
+
+    const updates = {
+      bg_type: document.getElementById("set-bg-type").value,
+      bg_color: document.getElementById("set-bg-color").value,
+      bg_gradient_end: document.getElementById("set-bg-gradient-end").value,
+      primary_color: document.getElementById("set-primary-color").value,
+      card_color: document.getElementById("set-card-color").value,
+      text_color: document.getElementById("set-text-color").value,
+      font_family: document.getElementById("set-font-family").value,
+      body_font: document.getElementById("set-body-font").value,
+      site_bg_image: siteBgUrl,
+      hero_bg_image: heroBgUrl,
+      bg_overlay_opacity: parseFloat(document.getElementById("set-overlay-opacity").value),
+      store_name: document.getElementById("set-store-name").value.trim(),
+      logo_url: logoUrl,
+      announcement_text: document.getElementById("set-announcement").value.trim(),
+      hero_headline: document.getElementById("set-hero-headline").value.trim(),
+      hero_subheadline: document.getElementById("set-hero-subheadline").value.trim(),
+      about_title: document.getElementById("set-about-title").value.trim(),
+      about_text: document.getElementById("set-about-text").value.trim(),
+      contact_phone: document.getElementById("set-phone").value.trim(),
+      contact_whatsapp: document.getElementById("set-whatsapp").value.trim(),
+      contact_email: document.getElementById("set-email").value.trim(),
+      footer_text: document.getElementById("set-footer-text").value.trim()
+    };
+
+    const { error } = await supabaseClient
+      .from("site_settings")
+      .update(updates)
+      .eq("id", 1);
+
+    if (error) throw error;
+
+    document.getElementById("set-site-bg-file").value = "";
+    document.getElementById("set-hero-bg-file").value = "";
+    document.getElementById("set-logo-file").value = "";
+
+    await loadSiteSettings();
+    showToast("Live website updated successfully!");
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    btns.forEach((b) => { b.disabled = false; b.textContent = "Save Changes"; });
+  }
+}
+
+// =========================================================================
+// 10. ADMIN: PRODUCT CRUD WITH GALLERY PHOTO UPLOAD
+// =========================================================================
+async function saveProduct(e) {
+  e.preventDefault();
+  const btn = document.getElementById("save-prod-btn");
+  btn.disabled = true;
+  btn.textContent = "Saving Product...";
+
+  try {
+    const id = document.getElementById("edit-product-id").value;
+    let imageUrl = document.getElementById("prod-image-url").value;
+    const file = document.getElementById("prod-image-file").files[0];
+
+    if (file) {
+      imageUrl = await uploadGalleryImage(file, "products");
+    }
+
+    const payload = {
+      name: document.getElementById("prod-name").value.trim(),
+      price: parseFloat(document.getElementById("prod-price").value),
+      description: document.getElementById("prod-desc").value.trim(),
+      image_url: imageUrl,
+      in_stock: document.getElementById("prod-stock").value === "true"
+    };
+
+    if (id) {
+      const { error } = await supabaseClient.from("products").update(payload).eq("id", id);
+      if (error) throw error;
+      showToast("Product updated!");
+    } else {
+      const { error } = await supabaseClient.from("products").insert([payload]);
+      if (error) throw error;
+      showToast("New product added to store!");
+    }
+
+    resetProductForm();
+    await loadProducts();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Save Product";
+  }
+}
+
+function editProduct(id) {
+  const p = products.find((item) => item.id === id);
+  if (!p) return;
+
+  document.getElementById("product-form-title").textContent = "Edit Product";
+  document.getElementById("edit-product-id").value = p.id;
+  document.getElementById("prod-name").value = p.name;
+  document.getElementById("prod-price").value = p.price;
+  document.getElementById("prod-desc").value = p.description || "";
+  document.getElementById("prod-image-url").value = p.image_url || "";
+  document.getElementById("prod-stock").value = String(p.in_stock);
+  document.getElementById("prod-current-img-label").textContent = p.image_url ? "Current photo kept unless you upload a new one." : "";
+  document.getElementById("cancel-edit-prod-btn").classList.remove("hidden");
+  document.getElementById("product-form").scrollIntoView({ behavior: "smooth" });
+}
+
+function resetProductForm() {
+  document.getElementById("product-form").reset();
+  document.getElementById("edit-product-id").value = "";
+  document.getElementById("prod-image-url").value = "";
+  document.getElementById("prod-current-img-label").textContent = "";
+  document.getElementById("product-form-title").textContent = "Add New Stone Craft Product";
+  document.getElementById("cancel-edit-prod-btn").classList.add("hidden");
+}
+
+async function deleteProduct(id) {
+  if (!confirm("Delete this product permanently?")) return;
+  const { error } = await supabaseClient.from("products").delete().eq("id", id);
+  if (error) alert(error.message);
+  else {
+    showToast("Product deleted");
+    await loadProducts();
+  }
+}
+
+function renderAdminProductsList() {
+  const list = document.getElementById("admin-products-list");
+  if (products.length === 0) {
+    list.innerHTML = `<p class="hint-text">No products added yet.</p>`;
+    return;
+  }
+
+  list.innerHTML = products.map((p) => `
+    <div class="admin-list-item">
+      <div class="admin-prod-left">
+        <img src="${p.image_url || 'https://images.unsplash.com/photo-1602928321679-560bb453f190?auto=format&fit=crop&w=200&q=80'}" alt="" />
+        <div>
+          <strong>${escapeHtml(p.name)}</strong>
+          <div>₹${Number(p.price).toLocaleString("en-IN")} • <em>${p.in_stock ? "In Stock" : "Out of Stock"}</em></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn-outline-sm" onclick="editProduct('${p.id}')">Edit</button>
+        <button class="btn-danger-xs" onclick="deleteProduct('${p.id}')">Delete</button>
+      </div>
+    </div>
+  `).join("");
+}
+
+// =========================================================================
+// 11. ADMIN: VIEW CUSTOMER ORDERS
+// =========================================================================
+async function loadOrders() {
+  if (!currentUser) return;
+  const { data, error } = await supabaseClient
+    .from("orders")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    console.error("Failed to fetch orders:", error);
+    return;
+  }
+
+  const orders = data || [];
+  document.getElementById("orders-badge").textContent = orders.length;
+  const list = document.getElementById("admin-orders-list");
+
+  if (orders.length === 0) {
+    list.innerHTML = `<p class="hint-text">No customer orders yet.</p>`;
+    return;
+  }
+
+  list.innerHTML = orders.map((o) => {
+    const itemsHtml = (o.items || []).map((i) => `${escapeHtml(i.name)} (×${i.qty})`).join(", ");
+    const dateStr = new Date(o.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+    return `
+      <div class="order-card">
+        <div class="order-top">
+          <div>
+            <strong>${escapeHtml(o.customer_name)}</strong> (${escapeHtml(o.customer_phone)})
+            <div class="hint-text">${dateStr} • Payment ID: <code>${escapeHtml(o.razorpay_payment_id)}</code></div>
+          </div>
+          <strong style="color:var(--primary-color);font-size:1.1rem;">₹${Number(o.total_amount).toLocaleString("en-IN")}</strong>
+        </div>
+        <p style="font-size:0.9rem;margin-bottom:6px;"><strong>Items:</strong> ${itemsHtml}</p>
+        <p style="font-size:0.88rem;color:#4b5563;"><strong>Ship To:</strong> ${escapeHtml(o.shipping_address)} - PIN: ${escapeHtml(o.pincode)} (${escapeHtml(o.customer_email)})</p>
+      </div>
+    `;
+  }).join("");
+}
+
+// =========================================================================
+// 12. UTILITIES
+// =========================================================================
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  setTimeout(() => t.classList.add("hidden"), 3200);
+}
+
+function escapeHtml(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
