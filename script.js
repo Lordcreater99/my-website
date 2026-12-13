@@ -1,8 +1,8 @@
 // =========================================================================
 // 1. CONFIGURATION PLACEHOLDERS (REPLACE THESE 3 VALUES BEFORE DEPLOYING)
 // =========================================================================
-const SUPABASE_URL = "YOUR_SUPABASE_URL";
-const SUPABASE_ANON_KEY = "YOUR_SUPABASE_ANON_KEY";
+const SUPABASE_URL = "https://bwpmmrmbdccdrkdthrdp.supabase.co/rest/v1/";
+const SUPABASE_ANON_KEY = "sb_publishable_haRAq_ZoOON4rAEjAdCFHA_9fnPMGh3";
 const RAZORPAY_KEY_ID = "YOUR_RAZORPAY_KEY_ID";
 
 // Initialize Supabase Client
